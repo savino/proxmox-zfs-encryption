@@ -1,13 +1,13 @@
 # Root encryption: remote unlock over SSH (dropbear) — design note
 
 **Status:** not implemented. The partial implementation was removed from
-`tools/pve/encryption/prepare-root-encryption.sh` on 2026-11-30 and is
+`prepare-root-encryption.sh` on 2026-11-30 and is
 documented here instead. Nothing in the tool currently depends on
 `dropbear-initramfs`.
 
-**Applies to:** `tools/pve/encryption/prepare-root-encryption.sh`,
-`tools/pve/encryption/apply-root-encryption-initramfs.sh`,
-`tools/pve/encryption/README.md`.
+**Applies to:** `prepare-root-encryption.sh`,
+`apply-root-encryption-initramfs.sh`,
+`README.md`.
 
 ## Why this exists
 

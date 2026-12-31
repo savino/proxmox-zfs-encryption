@@ -1,6 +1,6 @@
 # ZFS encryption scripts for Proxmox storage
 
-This folder contains two approaches for ZFS encryption on Proxmox:
+This repository contains tooling for ZFS encryption on Proxmox:
 
 1. Per-dataset conversion for selected CT datasets.
 2. Whole-parent migration for `rpool/data`, with a boot-time unlock service that
@@ -29,7 +29,7 @@ Files
 System migration report (read-only)
 
 ```bash
-sudo bash tools/pve/encryption/proxmox-migration-system-report.sh --output /root/proxmox-migration-report.md
+sudo bash ./proxmox-migration-system-report.sh --output /root/proxmox-migration-report.md
 ```
 
 Run on the target node before tuning migration scripts; review the Markdown output offline.
@@ -41,13 +41,13 @@ This is a high-risk operation and must be done in two phases:
 1) Online preparation:
 
 ```bash
-sudo bash tools/pve/encryption/prepare-root-encryption.sh /mnt/_USB_PENDRIVE_KEY/proxmox-system-init.txt --yes
+sudo bash ./prepare-root-encryption.sh /mnt/_USB_PENDRIVE_KEY/proxmox-system-init.txt --yes
 ```
 
 2) Offline apply from initramfs/rescue shell:
 
 ```bash
-bash tools/pve/encryption/apply-root-encryption-initramfs.sh /mnt/_USB_PENDRIVE_KEY/proxmox-system-init.txt --snapshot pre-root-encrypt-YYYYMMDD-HHMMSS --yes
+bash ./apply-root-encryption-initramfs.sh /mnt/_USB_PENDRIVE_KEY/proxmox-system-init.txt --snapshot pre-root-encrypt-YYYYMMDD-HHMMSS --yes
 ```
 
 Notes:
@@ -65,7 +65,7 @@ implemented**, and no script installs or configures dropbear today.
 The intent, the constraints discovered while prototyping (initramfs hook
 ordering, sourced load-key helper semantics, authorized_keys hardening) and the
 acceptance criteria are recorded in
-[docs/tools/pve-encryption-dropbear-unlock.md](../../../docs/tools/pve-encryption-dropbear-unlock.md).
+[docs/dropbear-unlock.md](docs/dropbear-unlock.md).
 
 Testing in a Proxmox VM
 
@@ -78,7 +78,7 @@ operations can make a system unbootable or destroy data.
 Whole-parent migration flow
 
 ```bash
-sudo bash tools/pve/encryption/encrypt-rpool-data-parent.sh /root/zfs-pass/rpool-data.pass
+sudo bash ./encrypt-rpool-data-parent.sh /root/zfs-pass/rpool-data.pass
 ```
 
 The script will:
@@ -108,7 +108,7 @@ Boot unlock is mandatory
 Restore mode behavior
 
 ```bash
-sudo bash tools/pve/encryption/encrypt-rpool-data-parent.sh --restore --yes
+sudo bash ./encrypt-rpool-data-parent.sh --restore --yes
 ```
 
 The restore path now:
@@ -130,7 +130,7 @@ qm list
 Boot-time unlock using a USB key mount
 
 ```bash
-sudo cp tools/pve/encryption/zfs-load-all-keys-from-usb.service /etc/systemd/system/
+sudo cp ./zfs-load-all-keys-from-usb.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now zfs-load-all-keys-from-usb.service
 ```
@@ -167,9 +167,9 @@ Troubleshooting
 Legacy per-dataset unlock helper
 
 ```bash
-sudo cp tools/pve/encryption/zfs-load-lxc-keys.sh /usr/local/sbin/
+sudo cp ./zfs-load-lxc-keys.sh /usr/local/sbin/
 sudo chmod 700 /usr/local/sbin/zfs-load-lxc-keys.sh
-sudo cp tools/pve/encryption/zfs-load-lxc-keys.service /etc/systemd/system/
+sudo cp ./zfs-load-lxc-keys.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now zfs-load-lxc-keys.service
 ```
