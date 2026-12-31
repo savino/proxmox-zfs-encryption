@@ -1,0 +1,13 @@
+# Local secrets and editor/MCP configuration
+.secrets
+opencode.jsonc
+.mcp.json
+
+# Generated host reports and backups (contain host-specific data)
+proxmox-migration-report-*.md
+*.bak
+*.bak.*
+*.log
+
+# Tooling artifacts
+eng.traineddata
