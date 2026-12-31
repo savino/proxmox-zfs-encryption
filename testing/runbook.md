@@ -17,9 +17,11 @@ SOCK=/run/user/1000/pve-test.sock
 LOG=$EXT/console-pve-test.log
 ISO=/tmp/opencode/pve-scripts.iso
 QEMU_IMG=/usr/bin/qemu-img          # NON usare quello dell'SDK Android in PATH
-PVE_SSH="ssh -i $HOME/.ssh/pve-agent -o IdentitiesOnly=yes root@192.168.10.37"
 CONSOLE="python3 $REPO/testing/tools/vm-console.py --socket $SOCK --log $LOG"
 ```
+
+La Fase 1 è l'unica che usa il Proxmox reale (`PVE_SSH` è definita lì). Dalla
+Fase 2 in poi tutto è locale (libvirt/Boxes).
 
 Controlli preliminari (non scrivono nulla):
 
@@ -37,13 +39,22 @@ commit; `pve-test.qcow2` contiene l'intero PVE interno e resta **solo** in `$EXT
 
 ---
 
-## Gate A — Fase 1: export read-only dal PVE reale e import in `Boxes/`
+## Fase 1 — Migrazione (una tantum): export del disco e import in `Boxes/`
 
-**CONFERMA UTENTE — gate A**: autorizza (1) lettura del block device della VM
-119 sul PVE reale (VM ferma, solo `dd` in lettura), (2) scrittura in `$EXT` di
-`pve-test.qcow2`, `pve-key.qcow2`, NVRAM e log della console.
+Unica fase che tocca il Proxmox reale, e solo in lettura. Al termine il Proxmox
+reale non è più coinvolto: tutte le fasi successive sono locali.
 
-Verifiche in sola lettura sul PVE reale:
+**CONFERMA UTENTE — gate A**: autorizza (1) lettura del block device del disco
+di test sul Proxmox reale (VM ferma, solo `dd` in lettura), (2) scrittura in
+`$EXT` di `pve-test.qcow2`, `pve-key.qcow2`, NVRAM e log della console.
+
+Variabile locale alla fase:
+
+```bash
+PVE_SSH="ssh -i $HOME/.ssh/pve-agent -o IdentitiesOnly=yes root@192.168.10.37"
+```
+
+Verifiche in sola lettura sul Proxmox reale:
 
 ```bash
 $PVE_SSH 'qm status 119; blockdev --getsize64 /dev/zvol/rpool/data-enc/vm-119-disk-1'
@@ -110,7 +121,7 @@ Evidenza: copiare gli output in `testing/artifacts/2026-12-31-fase1/`
 
 ---
 
-## Gate B — Fase 2: dominio di sessione, snapshot `import-clean`, primo boot
+## Fase 2 — dominio di sessione, snapshot `import-clean`, primo boot (gate B)
 
 **CONFERMA UTENTE — gate B**: autorizza la creazione del dominio `pve-test` in
 `qemu:///session`, l'avvio della VM e lo snapshot `import-clean`.
@@ -218,7 +229,7 @@ Evidenze in `testing/artifacts/2026-12-31-fase2/`.
 
 ---
 
-## Gate C — Fase 3: preparazione guest (rete, guest agent, script, chiave USB, fstab)
+## Fase 3 — preparazione guest: rete, guest agent, script, chiave USB, fstab (gate C)
 
 **CONFERMA UTENTE — gate C**: autorizza modifiche dentro il guest (rete,
 pacchetti, `/root/encryption-v2`, partizione e mount della chiave, `/etc/fstab`).
@@ -311,7 +322,7 @@ virsh shutdown pve-test && while [ "$(virsh domstate pve-test)" != "shut off" ];
 
 ---
 
-## Gate D — snapshot `baseline-root-20261231` (e ogni snapshot / revert)
+### Gate D — snapshot `baseline-root-20261231` (e ogni snapshot / revert)
 
 **CONFERMA UTENTE — gate D**: autorizza la creazione dello snapshot
 `baseline-root-20261231` e, in seguito, ogni `snapshot-revert` (distruttivi).
@@ -331,7 +342,7 @@ virsh snapshot-revert pve-test baseline-root-20261231
 
 ---
 
-## Gate E — Fase 4: ciclo di cifratura root
+## Fase 4 — ciclo di cifratura root (gate E)
 
 Ogni sotto-gate è una **CONFERMA UTENTE** distinta. Prima di ogni sotto-gate:
 VM ferma, log console in evidenza, `virsh snapshot-list pve-test` controllato.
@@ -474,7 +485,6 @@ Criterio: `CLEAN` (nessun hook), `NO-STATE`, boot normale.
   `console-pve-test.log` (senza passphrase).
 - Aggiornare `testing/runbook.md` con differenze emerse.
 - Voce in `~/src/home-lab/WORKLOG.md` (esito, decisioni, residui).
-- Decisione sulla VM 119 esterna: resta ferma finché l'utente non decide.
 
 ## Rollback rapido
 

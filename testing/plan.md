@@ -5,9 +5,12 @@ Stato: piano pronto, esecuzione non iniziata; attende il **gate A** del runbook.
 
 ## Obiettivo
 
-Portare il Proxmox VE di test (oggi VM 119 sul Proxmox reale) su una VM locale
-gestita con GNOME Boxes in sessione utente (`qemu:///session`) e lì eseguire il
-ciclo completo di cifratura root:
+Portare il Proxmox VE di test su una VM locale gestita con GNOME Boxes in
+sessione utente (`qemu:///session`) e lì eseguire il ciclo completo di
+cifratura root. La VM viene trasferita una sola volta nella **Fase 1 —
+migrazione** (export in sola lettura del disco dal Proxmox reale); dal termine
+della Fase 1 il Proxmox reale non è più coinvolto e il test è interamente
+locale.
 
 - `prepare-root-encryption.sh` (validazione, prepare reale con `--yes`,
   `--restore` di prova, `--undo-encryption`, `--restore` finale);
@@ -77,18 +80,21 @@ invasivi, nessun segreto o dato host-specifico nel repo, voce finale in
   nessuna dipendenza MCP. Il vecchio namespace `vibeconsole` (API PVE) non è
   disponibile in questa sessione e comunque non copre domini libvirt.
 
-### Proxmox reale (outer, node `pve` 9.3.1, 192.168.10.37)
+### Fase 1 — sorgente della migrazione (Proxmox reale, solo per l'export)
+
+Unico punto di questi documenti che cita il Proxmox reale: serve solo alla
+Fase 1, poi non viene più usato né modificato.
 
 - accesso root SSH con `~/.ssh/pve-agent` (chiave privata, non stampare mai).
-- VM 119 `ProxmoxDEV` ferma; snapshot `serial-ready` (2026-12-01); live zvol
+- VM di test ferma; disco su block device
   `/dev/zvol/rpool/data-enc/vm-119-disk-1`, 32 GiB (`blockdev --getsize64` =
   34359738368); `snapdev=hidden` (nessun device node per gli snapshot);
   `zstream` presente ma **senza** sottocomando `raw`; `zstd` 1.5.7 e `pv`
   presenti.
-- Lo zvol live **non** è identico a `@serial-ready`: contiene i residui del test
-  del 1° dicembre (vedi Decisioni, D1).
-- Dentro: PVE 9.1.7, `rpool/ROOT/pve-1` + `rpool/data` non cifrati, 3 CT
-  (100/101/102), `/etc/fstab` corretta, cmdline
+- L'export legge il block device live in sola lettura; il Proxmox reale non
+  viene modificato (vedi Decisioni, D1).
+- Contenuto del disco: PVE 9.1.7, `rpool/ROOT/pve-1` + `rpool/data` non
+  cifrati, 3 CT (100/101/102), `/etc/fstab` corretta, cmdline
   `console=tty0 console=ttyS0,115200n8`, `proxmox-boot-tool` grub su ESP.
 
 ## Architettura target
@@ -97,8 +103,8 @@ invasivi, nessun segreto o dato host-specifico nel repo, voce finale in
   `virsh -c qemu:///session define` (dominio "foreign" per Boxes: Boxes lo
   elenca nella collection e non ne riscrive l'XML; per i domini creati da Boxes
   servirebbe il tag `<edited>` nei metadata).
-- Disco: `pve-test.qcow2` (export del disco della VM 119) su virtio-scsi con
-  `<serial>drive-scsi0</serial>`.
+- Disco: `pve-test.qcow2` (prodotto dalla Fase 1 — migrazione) su virtio-scsi
+  con `<serial>drive-scsi0</serial>`.
 - Chiavetta emulata: `pve-key.qcow2` 64 MiB, `bus='usb'` su controller
   `qemu-xhci`; dentro MBR + una partizione ext4 (supporta `chmod 600`,
   UUID/PARTUUID). Il caso exfat del sistema reale si prova dopo.
@@ -127,11 +133,11 @@ invasivi, nessun segreto o dato host-specifico nel repo, voce finale in
 | Fase | Contenuto | Gate |
 |---|---|---|
 | 0 | Piano + runbook + tool (questo commit) | — |
-| 1 | Export read-only dal PVE reale → qcow2 in `Boxes/`, creazione `pve-key.qcow2`, verifica offline ESP (`BOOTX64.EFI`) | **A** |
+| 1 | **Migrazione (una tantum)**: export read-only del disco dal Proxmox reale → qcow2 in `Boxes/`, creazione `pve-key.qcow2`, verifica offline ESP (`BOOTX64.EFI`). Dopo questa fase il Proxmox reale non è più coinvolto | **A** |
 | 2 | XML dominio `pve-test`, `define`, snapshot `import-clean`, primo boot UEFI, login seriale, verifica Boxes non tocca l'XML | **B** |
 | 3 | Guest: rete DHCP, guest agent, ISO script → `/root/encryption-v2`, `MODULES=most`, chiave USB (MBR+ext4, passfile, fstab, reboot di prova), snapshot `baseline-root-20261231` | **C** (modifiche guest), **D** (snapshot/revert) |
 | 4 | Ciclo cifratura: validazione interattiva (risposta "no") → `--yes` → verifica artefatti → `--restore` di prova → ri-armo → snapshot `pre-convert` → reboot conversione con Enter automatico su `APPLY COMPLETED` → verifiche → secondo boot (unlock) → test negativo chiave mancante → snapshot `pre-undo` → `--undo-encryption` → `--restore` finale → reboot normale | **E1** prepare, **E2** reboot conversione, **E3** undo, **E4** restore finale |
-| 5 | Evidenze in `testing/artifacts/`, runbook aggiornato, voce `WORKLOG.md`, decisione su VM 119 | — |
+| 5 | Evidenze in `testing/artifacts/`, runbook aggiornato, voce `WORKLOG.md` | — |
 
 ## Toolchain di automazione (verificata 2026-12-31)
 
@@ -184,12 +190,12 @@ invasivi, nessun segreto o dato host-specifico nel repo, voce finale in
 
 ## Decisioni registrate
 
-- **D1 — Export dal block device live, non `zfs send`.** `zfs send` produce uno
-  stream ZFS (non i byte del disco) e su PVE 9.3.1 `zstream` non ha `raw`:
-  l'export è `dd if=/dev/zvol/... bs=4M | zstd -T0 -3` in sola lettura, con VM
-  119 ferma. Esporta lo stato live, non `@serial-ready`; il rollback a
-  `serial-ready` sul PVE reale sarebbe una scrittura e richiede conferma
-  (non fatto).
+- **D1 — Export dal block device live, non `zfs send` (solo Fase 1).**
+  `zfs send` produce uno stream ZFS (non i byte del disco) e su PVE 9.3.1
+  `zstream` non ha `raw`: l'export è `dd if=/dev/zvol/... bs=4M | zstd -T0 -3`
+  in sola lettura, con la VM di test ferma. Si esporta lo stato live del disco;
+  il Proxmox reale non viene modificato in alcun modo e dopo la Fase 1 non è
+  più coinvolto.
 - **D2 — Dominio creato con `virsh define`**, non con l'assistente Boxes
   (dominio "foreign", Boxes lo mostra ma non lo modifica).
 - **D3 — Chiave USB in qcow2** (così entra negli snapshot interni), MBR+ext4.
