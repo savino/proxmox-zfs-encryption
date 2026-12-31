@@ -1,3 +1,6 @@
+# DISCLAIMER: Provided "AS IS", without warranty of any kind. See DISCLAIMER.md.
+# Use at your own risk: these units are part of destructive host operations.
+
 [Unit]
 Description=Load all ZFS encryption keys after USB key mount
 DefaultDependencies=no

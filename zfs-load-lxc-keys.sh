@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# DISCLAIMER: Provided "AS IS", without warranty of any kind. See DISCLAIMER.md.
+# Use at your own risk: these scripts perform destructive host operations.
 set -euo pipefail
 
 # zfs-load-lxc-keys.sh

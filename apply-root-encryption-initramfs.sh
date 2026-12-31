@@ -1,4 +1,6 @@
 #!/bin/sh
+# DISCLAIMER: Provided "AS IS", without warranty of any kind. See DISCLAIMER.md.
+# Use at your own risk: these scripts perform destructive host operations.
 # Run in a minimal initramfs (BusyBox ash) - keep options portable
 set -eu
 

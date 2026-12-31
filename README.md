@@ -1,5 +1,17 @@
 # ZFS encryption scripts for Proxmox storage
 
+> [!WARNING]
+> **Use at your own risk — no warranty and no liability.**
+> These scripts were written for the author's own use and are provided
+> "AS IS", without any warranty of any kind. They perform privileged and
+> potentially destructive operations (dataset re-encryption, root dataset
+> replacement, initramfs/boot and storage configuration changes) that can
+> make a system unbootable or destroy data. The author accepts no
+> responsibility or liability for data loss, service interruption or any
+> other damage arising from their use. Read [DISCLAIMER.md](DISCLAIMER.md)
+> before using them, verify that they fit your system and scenario, and
+> test in a disposable VM with snapshots first.
+
 This repository contains tooling for ZFS encryption on Proxmox:
 
 1. Per-dataset conversion for selected CT datasets.
