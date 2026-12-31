@@ -75,10 +75,13 @@ to repeat a test, and instrument the guest as needed to debug failures. Do not
 run these scripts against a production host: root-pool encryption and recovery
 operations can make a system unbootable or destroy data.
 
-The concrete test setup used for the root-encryption cycle (libvirt/GNOME Boxes
-VM in `qemu:///session`, emulated USB key, serial console automation, snapshot
-chain and gates) is documented in [`testing/plan.md`](testing/plan.md) and
-[`testing/runbook.md`](testing/runbook.md); the console driver is
+The concrete test setup used for the root-encryption cycle (fresh Proxmox VE
+auto-install from ISO in a libvirt/GNOME Boxes VM on `qemu:///session`,
+emulated USB key, serial console automation, snapshot chain and gates) is
+documented in [`testing/plan.md`](testing/plan.md) and
+[`testing/runbook.md`](testing/runbook.md); the installer answer-file template
+is `testing/answer.toml.example`, the embedded first-boot hook is
+`testing/first-boot.sh` and the console driver is
 `testing/tools/vm-console.py`. Run evidence is kept locally, unversioned, in
 `testing/artifacts/`.
 
