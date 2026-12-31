@@ -55,6 +55,26 @@ Notes:
 - Keep physical/remote-console access available.
 - Verify `proxmox-boot-tool status` after successful reboot.
 
+Deferred: remote unlock over SSH (dropbear)
+
+Root unlock currently requires the passphrase file to be reachable from the
+initramfs (USB key mounted at boot). Unlocking over SSH with
+`dropbear-initramfs` + `zfsunlock` is a planned extension but is **not
+implemented**, and no script installs or configures dropbear today.
+
+The intent, the constraints discovered while prototyping (initramfs hook
+ordering, sourced load-key helper semantics, authorized_keys hardening) and the
+acceptance criteria are recorded in
+[docs/tools/pve-encryption-dropbear-unlock.md](../../../docs/tools/pve-encryption-dropbear-unlock.md).
+
+Testing in a Proxmox VM
+
+The root-encryption scripts can be tested in a Proxmox VM with a test
+installation. Keep VM snapshots at useful checkpoints so the VM can be reverted
+to repeat a test, and instrument the guest as needed to debug failures. Do not
+run these scripts against a production host: root-pool encryption and recovery
+operations can make a system unbootable or destroy data.
+
 Whole-parent migration flow
 
 ```bash

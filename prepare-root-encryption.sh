@@ -9,7 +9,7 @@ set -Eeuo pipefail
 # and prepares artifacts needed by apply-root-encryption-initramfs.sh.
 #
 # Usage:
-#   ./prepare-root-encryption.sh <PASS_FILE> [--yes] [--skip-snapshot] [--unlock-method <usb|dropbear|both>] [--install-dropbear]
+#   ./prepare-root-encryption.sh <PASS_FILE> [--yes] [--skip-snapshot]
 
 PASS_FILE=""
 AUTO_YES=0
@@ -18,9 +18,6 @@ RESTORE_MODE=0
 RESTORE_PLAN_DIR=""
 UNDO_ENCRYPTION_MODE=0
 KEY_MOUNT_POINT=""
-UNLOCK_METHOD=""
-INSTALL_DROPBEAR=0
-DROPBEAR_PORT=4748
 SOURCE_ROOT="rpool/ROOT"
 POOL="rpool"
 ROOT_CHILD="rpool/ROOT/pve-1"
@@ -33,8 +30,6 @@ SNAP_NAME="${SNAP_PREFIX}-${TS}"
 SNAP_FULL="${SOURCE_ROOT}@${SNAP_NAME}"
 INITRAMFS_CONF="/etc/initramfs-tools/initramfs.conf"
 INITRAMFS_MODULES_FILE="/etc/initramfs-tools/modules"
-DROPBEAR_CONF="/etc/dropbear/initramfs/dropbear.conf"
-DROPBEAR_AUTH_KEYS="/etc/dropbear/initramfs/authorized_keys"
 USB_UNLOCK_HOOK="/etc/initramfs-tools/scripts/local-top/zfs-root-usb-key-unlock"
 ZFS_INITRAMFS_LOAD_KEY_HELPER="/etc/zfs/initramfs-tools-load-key"
 GRUB_CUSTOM_FILE="/etc/grub.d/40_custom"
@@ -79,7 +74,7 @@ need_cmd() {
 usage() {
   cat <<'EOF' >&2
 Usage:
-  prepare-root-encryption.sh <PASS_FILE> [--yes] [--skip-snapshot] [--unlock-method <usb|dropbear|both>] [--install-dropbear]
+  prepare-root-encryption.sh <PASS_FILE> [--yes] [--skip-snapshot]
   prepare-root-encryption.sh --restore [PLAN_DIR] [--yes]
   prepare-root-encryption.sh --undo-encryption [--yes]
 
@@ -88,14 +83,12 @@ Options:
   --skip-snapshot       do not create a new rpool/ROOT recursive snapshot
   --restore [PLAN_DIR]  restore modified files from latest or selected root-encrypt-plan-* directory
   --undo-encryption     schedule reversal of ZFS encryption on next reboot (requires backup copy or pre-encrypt snapshot)
-  --unlock-method MODE  root unlock strategy in initramfs: usb, dropbear, both
-  --install-dropbear    install missing dropbear-initramfs package automatically
 
 PASS_FILE requirements:
   - must be a full path under /mnt/<first-level-dir>/<file>
   - example: /mnt/_USB_PENDRIVE_KEY/miapasswordzfs.txt
-  - for usb/both mode the script auto-detects mountpoint and partition UUID
-    from PASS_FILE and configures initramfs mount/unlock automatically
+  - the script auto-detects mountpoint and filesystem UUID from PASS_FILE
+    and configures initramfs mount/unlock automatically
 EOF
   exit 1
 }
@@ -129,7 +122,6 @@ STATUS=prepared
 PLAN_DIR=${WORKDIR}
 TIMESTAMP=${TS}
 SNAPSHOT=${SNAP_FULL}
-UNLOCK_METHOD=${UNLOCK_METHOD}
 EOF
   chmod 0600 "$STATE_FILE"
 }
@@ -159,7 +151,6 @@ source_root=${SOURCE_ROOT}
 root_child=${ROOT_CHILD}
 pass_file=${PASS_FILE}
 snapshot=${SNAP_NAME}
-unlock_method=${UNLOCK_METHOD}
 timestamp=${TS}
 attempts=0
 last_error=
@@ -362,42 +353,6 @@ validate_passfile_layout() {
   esac
 }
 
-unlock_method_uses_usb() {
-  [ "$UNLOCK_METHOD" = "usb" ] || [ "$UNLOCK_METHOD" = "both" ]
-}
-
-unlock_method_uses_dropbear() {
-  [ "$UNLOCK_METHOD" = "dropbear" ] || [ "$UNLOCK_METHOD" = "both" ]
-}
-
-select_unlock_method_if_needed() {
-  local answer=""
-  if [ -n "$UNLOCK_METHOD" ]; then
-    return 0
-  fi
-  if [ ! -t 0 ]; then
-    die "unlock method required in non-interactive mode (use --unlock-method usb|dropbear|both)"
-  fi
-
-  printf 'Choose unlock method for rpool/ROOT [usb/dropbear/both]: '
-  read -r answer
-  case "$answer" in
-    usb|dropbear|both) UNLOCK_METHOD="$answer" ;;
-    *) die "invalid unlock method: ${answer}" ;;
-  esac
-}
-
-set_dropbear_options_line() {
-  local opts="DROPBEAR_OPTIONS=\"-p ${DROPBEAR_PORT} -s -j -k\""
-  mkdir -p "$(dirname "$DROPBEAR_CONF")"
-  backup_file "$DROPBEAR_CONF"
-  if [ -f "$DROPBEAR_CONF" ] && grep -q '^DROPBEAR_OPTIONS=' "$DROPBEAR_CONF"; then
-    sed -i "s|^DROPBEAR_OPTIONS=.*|${opts}|" "$DROPBEAR_CONF"
-  else
-    printf '%s\n' "$opts" >>"$DROPBEAR_CONF"
-  fi
-}
-
 ensure_module_line() {
   local module="$1"
   backup_file "$INITRAMFS_MODULES_FILE"
@@ -412,10 +367,6 @@ detect_usb_locator_from_passfile() {
   local source_dev=""
   local source_mnt=""
   local detected_uuid=""
-
-  if ! unlock_method_uses_usb; then
-    return 0
-  fi
 
   pass_real="$(realpath "$PASS_FILE" 2>/dev/null || printf '%s' "$PASS_FILE")"
   validate_passfile_layout "$pass_real"
@@ -766,7 +717,6 @@ write_checklist() {
 Root encryption prepare checklist
 
 Timestamp: ${TS}
-Unlock method: ${UNLOCK_METHOD}
 
 [x] Environment validation
 [x] Boot layout detected: ${BOOT_LAYOUT}
@@ -787,20 +737,12 @@ USB details:
 - PARTUUID (informational): ${USB_PARTUUID:-<not-set>}
 - Key mountpoint: ${KEY_MOUNT_POINT}
 - USB filesystem: ${USB_FS_TYPE:-<not-set>}
-
-Dropbear details:
-- Config: ${DROPBEAR_CONF}
-- Authorized keys: ${DROPBEAR_AUTH_KEYS}
 EOF
 }
 
 configure_usb_prereqs() {
   local pass_real=""
   local module_mode=""
-
-  if ! unlock_method_uses_usb; then
-    return 0
-  fi
 
   [ -n "$USB_LOCATOR_VALUE" ] || die "usb unlock requires UUID locator extracted from PASS_FILE"
   pass_real="$(realpath "$PASS_FILE" 2>/dev/null || printf '%s' "$PASS_FILE")"
@@ -832,26 +774,6 @@ configure_usb_prereqs() {
 
   write_zfs_initramfs_load_key_helper
   write_usb_unlock_hook
-}
-
-configure_dropbear_prereqs() {
-  if ! unlock_method_uses_dropbear; then
-    return 0
-  fi
-
-  if ! dpkg-query -W -f='${Status}' dropbear-initramfs 2>/dev/null | grep -q 'install ok installed'; then
-    if [ "$INSTALL_DROPBEAR" -eq 1 ]; then
-      apt update
-      apt install -y --no-install-recommends dropbear-initramfs
-    else
-      die "dropbear-initramfs not installed. Re-run with --install-dropbear or install manually: apt install --no-install-recommends dropbear-initramfs"
-    fi
-  fi
-
-  set_dropbear_options_line
-  if [ ! -s "$DROPBEAR_AUTH_KEYS" ]; then
-    die "${DROPBEAR_AUTH_KEYS} is missing/empty. Add SSH public key (recommended forced command: zfsunlock)"
-  fi
 }
 
 rebuild_initramfs_and_refresh_boot() {
@@ -902,11 +824,9 @@ confirm_or_abort() {
 
 validate_environment() {
   need_cmd awk
-  need_cmd apt
   need_cmd blkid
   need_cmd cp
   need_cmd dirname
-  need_cmd dpkg-query
   need_cmd findmnt
   need_cmd grep
   need_cmd head
@@ -953,12 +873,6 @@ validate_environment() {
     need_cmd proxmox-boot-tool
     proxmox-boot-tool status >/dev/null 2>&1 || die "proxmox-boot-tool status failed"
   fi
-
-  case "$UNLOCK_METHOD" in
-    usb|dropbear|both) ;;
-    "") ;;
-    *) die "invalid --unlock-method '${UNLOCK_METHOD}' (expected usb|dropbear|both)" ;;
-  esac
 }
 
 validate_restore_environment() {
@@ -1010,15 +924,12 @@ Source root:       ${SOURCE_ROOT}
 Root child:        ${ROOT_CHILD}
 Passphrase file:   ${PASS_FILE}
 Snapshot:          ${SNAP_FULL}
-Unlock method:     ${UNLOCK_METHOD}
 Key mountpoint:    ${KEY_MOUNT_POINT}
 Key UUID:          ${USB_LOCATOR_VALUE:-<not-set>}
 Key PARTUUID:      ${USB_PARTUUID:-<not-set>}
 USB filesystem:    ${USB_FS_TYPE:-<not-set>}
 Source device:     ${USB_SOURCE_DEVICE:-<not-set>}
 Locator selected:  ${USB_LOCATOR_TYPE:-<not-set>}=${USB_LOCATOR_VALUE:-<not-set>}
-Dropbear conf:     ${DROPBEAR_CONF}
-Dropbear keys:     ${DROPBEAR_AUTH_KEYS}
 USB unlock hook:   ${USB_UNLOCK_HOOK}
 Auto apply hook:   ${INITRAMFS_AUTO_APPLY_HOOK}
 Embed hook:        ${INITRAMFS_EMBED_HOOK}
@@ -1054,7 +965,7 @@ print_summary() {
   if [ "$SKIP_SNAPSHOT" -eq 0 ]; then
     printf 'Snapshot:  %s\n' "$SNAP_FULL"
   fi
-  printf 'Metodo unlock: %s\n' "$UNLOCK_METHOD"
+  printf 'Metodo unlock: usb (key file)\n'
   printf 'Boot layout:   %s\n' "$BOOT_LAYOUT"
   printf 'Key UUID:      %s\n' "${USB_LOCATOR_VALUE:-<not-set>}"
   printf 'Key PARTUUID:  %s\n' "${USB_PARTUUID:-<not-set>}"
@@ -1074,10 +985,6 @@ print_summary() {
   printf 'Boot entry:    %s\n' "$BOOT_ENTRY_STATUS"
   printf 'Fallback entry:%s\n' " ${FALLBACK_COPY_ENTRY_STATUS}"
   printf 'State file:    %s\n' "$STATE_FILE"
-  if unlock_method_uses_dropbear; then
-    printf 'Dropbear conf: %s\n' "$DROPBEAR_CONF"
-    printf 'Dropbear keys: %s\n' "$DROPBEAR_AUTH_KEYS"
-  fi
   printf "\nProssimi passi:\n"
   printf "%s\n" "-- Riavvia il sistema. L'applicazione della cifratura verrà eseguita automaticamente in initramfs prima del mount di root."
   printf "%s\n" "-- In caso di errore o interruzione, apparirà un menu di recovery al boot per riprovare, ripristinare o aprire una shell."
@@ -1096,10 +1003,6 @@ write_usb_unlock_hook() {
   local key_mount_point="$KEY_MOUNT_POINT"
   local key_locator_type="$USB_LOCATOR_TYPE"
   local key_locator_value="$USB_LOCATOR_VALUE"
-
-  if ! unlock_method_uses_usb; then
-    return 0
-  fi
 
   [ -n "$key_locator_value" ] || die "missing UUID locator for USB unlock hook"
   backup_file "$USB_UNLOCK_HOOK"
@@ -1179,10 +1082,6 @@ write_zfs_initramfs_load_key_helper() {
   local key_locator_type="$USB_LOCATOR_TYPE"
   local key_locator_value="$USB_LOCATOR_VALUE"
   local usb_fs_type="$USB_FS_TYPE"
-
-  if ! unlock_method_uses_usb; then
-    return 0
-  fi
 
   [ -n "$key_locator_value" ] || die "missing UUID locator for ZFS initramfs key helper"
   backup_file "$ZFS_INITRAMFS_LOAD_KEY_HELPER"
@@ -1334,7 +1233,6 @@ SOURCE_ROOT=""
 ROOT_CHILD=""
 PASS_FILE=""
 SNAPSHOT=""
-UNLOCK_METHOD=""
 TIMESTAMP=""
 PLAN_DIR=""
 ATTEMPTS=0
@@ -1557,7 +1455,6 @@ load_state() {
       root_child) ROOT_CHILD="\$value" ;;
       pass_file) PASS_FILE="\$value" ;;
       snapshot) SNAPSHOT="\$value" ;;
-      unlock_method) UNLOCK_METHOD="\$value" ;;
       timestamp) TIMESTAMP="\$value" ;;
       attempts) ATTEMPTS="\$value" ;;
       last_error) LAST_ERROR="\$value" ;;
@@ -1581,7 +1478,6 @@ source_root=\$SOURCE_ROOT
 root_child=\$ROOT_CHILD
 pass_file=\$PASS_FILE
 snapshot=\$SNAPSHOT
-unlock_method=\$UNLOCK_METHOD
 timestamp=\$TIMESTAMP
 attempts=\$attempts
 last_error=\$new_error
@@ -1879,15 +1775,6 @@ while [ "$#" -gt 0 ]; do
       UNDO_ENCRYPTION_MODE=1
       shift
       ;;
-    --unlock-method)
-      [ "$#" -ge 2 ] || die "--unlock-method requires a value"
-      UNLOCK_METHOD="$2"
-      shift 2
-      ;;
-    --install-dropbear)
-      INSTALL_DROPBEAR=1
-      shift
-      ;;
     -h|--help) usage ;;
     --*) die "unknown option: $1" ;;
     *)
@@ -1917,14 +1804,12 @@ fi
 
 [ -n "$PASS_FILE" ] || usage
 
-select_unlock_method_if_needed
 validate_environment
 ensure_prepare_not_already_active
 detect_usb_locator_from_passfile
 confirm_or_abort "Prepare root dataset encryption for ${SOURCE_ROOT}? This is a high-risk operation."
 init_workdir
 configure_usb_prereqs
-configure_dropbear_prereqs
 install_initramfs_automation_assets
 write_pending_state_on_boot_targets
 rebuild_initramfs_and_refresh_boot
