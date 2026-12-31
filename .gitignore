@@ -11,3 +11,9 @@ proxmox-migration-report-*.md
 
 # Tooling artifacts
 eng.traineddata
+
+# Test workspace: keep the README only, ignore evidence and images
+testing/artifacts/*
+!testing/artifacts/README.md
+*.iso
+*.qcow2
